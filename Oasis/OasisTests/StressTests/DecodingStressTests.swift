@@ -37,6 +37,14 @@ final class DecodingStressTests: XCTestCase {
         FileManager.default.fileExists(atPath: "/tmp/oasis-run-stress")
     }
 
+    /// Raw fetch — these tests want to inspect the body bytes themselves
+    /// (so they can wrap with `LossyArray` and surface the drop count), not
+    /// go through `APIClient`'s decoded path.
+    private func fetch(_ request: URLRequest) async throws -> Data {
+        let (data, _) = try await URLSession.shared.data(for: request)
+        return data
+    }
+
     // MARK: - Autocomplete
 
     func test_autocomplete_decodesEveryStagingResponse() async throws {
@@ -62,19 +70,17 @@ final class DecodingStressTests: XCTestCase {
             "United States", "Japan", "Brazil",
         ]
 
-        let client = URLSessionHTTPClient()
         var summary = StressSummary(label: "Autocomplete")
 
         for query in queries {
-            let endpoint = SearchEndpoint
-                .autocomplete(terms: query, limit: 10, offset: 0)
+            let request = Endpoint
+                .autocompletePlaces(terms: query, limit: 10, offset: 0)
                 .urlRequest
 
             do {
-                let data = try await client.send(endpoint)
+                let data = try await fetch(request)
                 // Decode through the LossyArray wrapper directly so we can
-                // surface the dropped-count metric — the repo's plain return
-                // discards it.
+                // surface the dropped-count metric.
                 let lossy = try JSONDecoder.api.decode(LossyArray<Place>.self, from: data)
                 summary.recordSuccess(
                     label: "\"\(query)\"",
@@ -110,17 +116,16 @@ final class DecodingStressTests: XCTestCase {
         ]
         let pagesPerLocation = 3
 
-        let client = URLSessionHTTPClient()
         var summary = StressSummary(label: "Hotels")
 
         for loc in locations {
             for page in 0..<pagesPerLocation {
-                let endpoint = HotelsEndpoint
-                    .search(latitude: loc.lat, longitude: loc.lng, limit: 30, offset: page * 30)
+                let request = Endpoint
+                    .fetchHotels(latitude: loc.lat, longitude: loc.lng, limit: 30, offset: page * 30)
                     .urlRequest
 
                 do {
-                    let data = try await client.send(endpoint)
+                    let data = try await fetch(request)
                     // Decode the envelope, then re-wrap the inner array as
                     // LossyArray to recover the dropped-count metric. (The
                     // production `HotelsResponse.init(from:)` already does

@@ -1,9 +1,10 @@
 import Foundation
 import Combine
+import OSLog
 
 /// View states emitted by `HotelsViewModel`. Mirrors `SearchState` in shape so
 /// the two screens render the same idle/loading/results/empty/error machine.
-enum HotelsState: Equatable {
+enum HotelsState: Equatable, Sendable {
     case idle
     case loading
     case results([Hotel])
@@ -26,15 +27,15 @@ final class HotelsViewModel: ObservableObject {
     let latitude: Double
     let longitude: Double
 
-    private let useCase: any FetchHotelsUseCaseProtocol
+    private let api: any APIClient
     private var loadTask: Task<Void, Never>?
 
     init(
-        useCase: any FetchHotelsUseCaseProtocol,
+        api: any APIClient,
         latitude: Double,
         longitude: Double
     ) {
-        self.useCase = useCase
+        self.api = api
         self.latitude = latitude
         self.longitude = longitude
     }
@@ -49,30 +50,30 @@ final class HotelsViewModel: ObservableObject {
 
     func retry() { load() }
 
-    /// Test-only entry point that bypasses the in-flight guard.
-    func performLoad() async {
-        await runLoad()
-    }
-
     private func runLoad() async {
-        // [DEBUG] Remove after diagnosing hotels-screen error.
-        print("[DEBUG][HotelsVM] load start, lat:", latitude, "lng:", longitude)
         state = .loading
         do {
-            let hotels = try await useCase.execute(latitude: latitude, longitude: longitude)
-            guard !Task.isCancelled else {
-                print("[DEBUG][HotelsVM] cancelled after success")
-                return
+            let response = try await api.send(
+                .fetchHotels(latitude: latitude, longitude: longitude, limit: 30, offset: 0),
+                as: HotelsResponse.self
+            )
+            guard !Task.isCancelled else { return }
+            if response.droppedHotelsCount > 0 {
+                Logger.networking.warning(
+                    "Hotels response dropped \(response.droppedHotelsCount, privacy: .public) row(s) at lat \(self.latitude), lng \(self.longitude)"
+                )
             }
-            print("[DEBUG][HotelsVM] success, count:", hotels.count)
+            // Same API-quirk defense as `SearchViewModel`: the staging
+            // endpoint can return multiple rows with the same `id`, which
+            // makes `ForEach` warn and render unpredictably. Drop the
+            // duplicates here, first occurrence wins.
+            let hotels = response.hotels.uniqued(by: \.id)
             state = hotels.isEmpty ? .empty : .results(hotels)
         } catch let error as NetworkError {
             guard !Task.isCancelled else { return }
-            print("[DEBUG][HotelsVM] NetworkError:", error)
             state = .error(error)
         } catch {
             guard !Task.isCancelled else { return }
-            print("[DEBUG][HotelsVM] unknown error:", error)
             state = .error(.invalidResponse)
         }
     }

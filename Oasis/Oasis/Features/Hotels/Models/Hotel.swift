@@ -4,9 +4,17 @@ import Foundation
 ///
 /// We only model the fields the UI actually surfaces — the API response
 /// includes dozens of secondary fields (amenities, geoloc, sort orders) that
-/// `JSONDecoder` ignores via Codable's open-by-default behaviour. Optional
-/// fields are those that may be missing or null in real responses.
-struct Hotel: Codable, Equatable, Identifiable, Hashable {
+/// the decoder ignores. Optional fields are those that may be missing or
+/// null in real responses.
+///
+/// Conformances are intentionally narrow: `Decodable` (we never encode a
+/// Hotel back to the API), `Equatable` (for `HotelsState` change detection
+/// and SwiftUI view diff), `Identifiable` (for `ForEach`), `Sendable` (the
+/// type crosses actor boundaries). No `Hashable` — Hotel is never put in a
+/// `Set`, used as a `Dictionary` key, or passed to a `NavigationLink`. The
+/// day a hotel-detail screen lands and needs it, add it back then with an
+/// id-only `hash(into:)`.
+struct Hotel: Decodable, Equatable, Identifiable, Sendable {
     let id: Int
     let name: String
     let cityName: String
@@ -32,7 +40,7 @@ struct Hotel: Codable, Equatable, Identifiable, Hashable {
     }
 }
 
-struct Product: Codable, Equatable, Hashable {
+struct Product: Decodable, Equatable, Sendable {
     let id: Int
     let name: String
     let price: Double
@@ -40,7 +48,7 @@ struct Product: Codable, Equatable, Hashable {
     let productCategories: [String]?
 }
 
-struct Vibes: Codable, Equatable, Hashable {
+struct Vibes: Decodable, Equatable, Sendable {
     let primary: String?
     let secondary: String?
 }

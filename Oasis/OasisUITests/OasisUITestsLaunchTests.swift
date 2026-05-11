@@ -1,31 +1,22 @@
-//
-//  OasisUITestsLaunchTests.swift
-//  OasisUITests
-//
-//  Created by Mit Amin on 5/9/26.
-//
-
 import XCTest
 
+/// Verifies the app launches cleanly in the success scenario and reaches a
+/// rendered idle state. Captures a screenshot for review.
+@MainActor
 final class OasisUITestsLaunchTests: XCTestCase {
 
-    override class var runsForEachTargetApplicationUIConfiguration: Bool {
-        true
-    }
+    override class var runsForEachTargetApplicationUIConfiguration: Bool { true }
 
     override func setUpWithError() throws {
         continueAfterFailure = false
     }
 
-    @MainActor
-    func testLaunch() throws {
+    func testLaunch() {
         let app = XCUIApplication()
+        app.launchArguments += ["-uiTestStub", "success"]
         app.launch()
 
-        // Insert steps here to perform after app launch but before taking a screenshot,
-        // such as logging into a test account or navigating somewhere in the app
-        // XCUIAutomation Documentation
-        // https://developer.apple.com/documentation/xcuiautomation
+        XCTAssertTrue(app.textFields["search.field"].waitForExistence(timeout: 5))
 
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "Launch Screen"

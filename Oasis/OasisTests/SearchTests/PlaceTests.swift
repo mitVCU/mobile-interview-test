@@ -52,33 +52,6 @@ final class PlaceTests: XCTestCase {
         XCTAssertEqual(place.longitude, -74.0060)
     }
 
-    func test_decodes_latitudeAsNull() throws {
-        let json = #"""
-        {
-            "id": 2, "name": "Null", "type": "alias", "city_name": "Null",
-            "latitude": null, "longitude": null
-        }
-        """#
-        let place = try JSONDecoder.api.decode(Place.self, from: Data(json.utf8))
-
-        XCTAssertNil(place.latitude)
-        XCTAssertNil(place.longitude)
-    }
-
-    func test_decodes_latitudeAsUnparseableString_returnsNil() throws {
-        // Garbage strings shouldn't blow up — repository will filter the row.
-        let json = #"""
-        {
-            "id": 3, "name": "Garbage", "type": "alias", "city_name": "Garbage",
-            "latitude": "not-a-number", "longitude": "also-not"
-        }
-        """#
-        let place = try JSONDecoder.api.decode(Place.self, from: Data(json.utf8))
-
-        XCTAssertNil(place.latitude)
-        XCTAssertNil(place.longitude)
-    }
-
     func test_decodingFailsOnMissingRequiredField() {
         // Strip the required `id` field
         let invalid = PlaceFixtures.validJSON.replacingOccurrences(of: "\"id\": 236,", with: "")

@@ -4,52 +4,80 @@ import SwiftUI
 /// cases drive differentiated copy so the user gets the right hint
 /// ("check your connection" vs "server is having issues") rather than a
 /// generic "something went wrong".
+///
+/// Visual design mirrors `EmptyStateView` — circle background for the
+/// glyph, Instrument Serif title, Geist body, full-pill seafoam retry
+/// button.
 struct ErrorStateView: View {
     let error: NetworkError
     let retry: () -> Void
+    let identifier: String?
+
+    init(error: NetworkError, identifier: String? = nil, retry: @escaping () -> Void) {
+        self.error = error
+        self.identifier = identifier
+        self.retry = retry
+    }
 
     var body: some View {
-        VStack(spacing: DesignSpacing.md) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 48))
-                .foregroundStyle(.orange)
-            Text(title)
-                .font(DesignTypography.headline)
+        let copy = copy(for: error)
+        VStack(spacing: 14) {
+            Circle()
+                .fill(Color.surfaceMuted)
+                .frame(width: 56, height: 56)
+                .overlay(
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 22))
+                        .foregroundStyle(Color.accentDeep)
+                )
+            Text(copy.title)
+                .font(DesignTypography.serifTitle)
+                .foregroundStyle(Color.textPrimary)
                 .multilineTextAlignment(.center)
-            Text(message)
-                .font(DesignTypography.body)
-                .foregroundStyle(.secondary)
+            Text(copy.message)
+                .font(DesignTypography.bodySmall)
+                .foregroundStyle(Color.textMuted)
                 .multilineTextAlignment(.center)
+                .lineLimit(3)
             Button(action: retry) {
                 Label("Try Again", systemImage: "arrow.clockwise")
-                    .padding(.horizontal, DesignSpacing.md)
+                    .font(DesignTypography.body.weight(.medium))
+                    .foregroundStyle(Color.surfacePrimary)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 10)
+                    .background(Color.textPrimary)
+                    .clipShape(Capsule())
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.plain)
             .accessibilityIdentifier("error.retry")
+            .padding(.top, 4)
         }
-        .padding(DesignSpacing.lg)
+        .padding(.horizontal, 28)
+        .padding(.vertical, 28)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(identifier ?? "")
     }
 
-    private var title: String {
-        switch error {
-        case .noConnectivity: return "No Connection"
-        default:              return "Something Went Wrong"
-        }
-    }
-
-    private var message: String {
+    /// Single switch over `NetworkError` returning both title and message,
+    /// so a new case only requires updating one place.
+    private func copy(for error: NetworkError) -> (title: String, message: String) {
         switch error {
         case .noConnectivity:
-            return "Check your internet connection and try again."
+            return ("No Connection",
+                    "Check your internet connection and try again.")
         case .serverError:
-            return "The server is having issues. Please try again in a moment."
+            return ("Something Went Wrong",
+                    "The server is having issues. Please try again in a moment.")
         case .clientError:
-            return "We couldn't complete that request."
+            return ("Something Went Wrong",
+                    "We couldn't complete that request.")
         case .invalidResponse:
-            return "Received an unexpected response from the server."
+            return ("Something Went Wrong",
+                    "Received an unexpected response from the server.")
         case .decodingFailed:
-            return "We couldn't read the server's response."
+            return ("Something Went Wrong",
+                    "We couldn't read the server's response.")
         }
     }
 }

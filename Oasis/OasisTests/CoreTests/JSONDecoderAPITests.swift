@@ -16,11 +16,10 @@ final class JSONDecoderAPITests: XCTestCase {
         XCTAssertEqual(decoded, Place(cityName: "Newport Beach", countryCode: "US"))
     }
 
-    func test_apiDecoder_isANewInstanceEachAccess() {
-        // Configuring once and mutating is risky; tests rely on getting a
-        // fresh, immutable-by-convention decoder each access.
-        let a = JSONDecoder.api
-        let b = JSONDecoder.api
-        XCTAssertFalse(a === b)
+    func test_apiDecoder_isSharedInstance() {
+        // Configured once at static-init time and reused — the property's
+        // doc comment promises the shared instance, and callers rely on
+        // it being cheap to grab repeatedly.
+        XCTAssertTrue(JSONDecoder.api === JSONDecoder.api)
     }
 }

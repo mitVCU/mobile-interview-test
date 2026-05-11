@@ -12,7 +12,7 @@ import Foundation
 /// The trade-off is real: schema regressions degrade quietly. Pair this with
 /// observability (`[DEBUG]` logs today; structured logging in production) so
 /// that a sudden spike in skipped elements is visible.
-struct LossyArray<Element: Decodable>: Decodable {
+struct LossyArray<Element: Decodable & Sendable>: Decodable, Sendable {
 
     let elements: [Element]
     /// Number of array slots that failed to decode and were skipped. A non-zero
@@ -51,7 +51,7 @@ struct LossyArray<Element: Decodable>: Decodable {
 extension JSONDecoder {
     /// Top-level convenience: decode `[T]` lossily from raw `Data`.
     /// Use this when the response root is an array (e.g. `/places/autocomplete`).
-    func decodeLossyArray<T: Decodable>(of type: T.Type, from data: Data) throws -> [T] {
+    func decodeLossyArray<T: Decodable & Sendable>(of type: T.Type, from data: Data) throws -> [T] {
         try decode(LossyArray<T>.self, from: data).elements
     }
 }
@@ -60,7 +60,7 @@ extension KeyedDecodingContainer {
     /// Nested-array convenience for `init(from:)` implementations that need
     /// to decode an array property without one bad element killing the
     /// whole parent.
-    func decodeLossyArray<T: Decodable>(_ type: T.Type, forKey key: Key) throws -> [T] {
+    func decodeLossyArray<T: Decodable & Sendable>(_ type: T.Type, forKey key: Key) throws -> [T] {
         try decode(LossyArray<T>.self, forKey: key).elements
     }
 }
