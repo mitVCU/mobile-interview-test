@@ -1,8 +1,7 @@
 # ResortPass iOS Developer Interview Test
 
 > Native iOS implementation of the two-screen ResortPass autocomplete + hotel listings test.
-> Architecture documentation will be filled in as the implementation progresses (Phase 8 of the
-> TDD plan — see *Architecture* below).
+> See *Architecture* below for the reviewer-facing implementation notes.
 
 ## The Test
 
@@ -114,34 +113,35 @@ Sample hotel response (relevant fields):
 
 ## Architecture
 
-The app is built bottom-up across 8 TDD phases, each ending with a passing
-test suite before the next layer is touched. The full plan lives in
-`.claude/plans/we-will-be-make-peaceful-feather.md`.
+The app is a small SwiftUI/MVVM codebase with one composition root and a
+feature-first folder layout. The two screens own their UI state through
+`ObservableObject` view models, while shared infrastructure lives under
+`Core/`.
 
 ### Layers
 
 ```
-View                   SwiftUI – SearchView / HotelsView, design-system tokens
+SwiftUI Views          SearchView, HotelsView, row/card views, shared UI states
   │
-ViewModel              ObservableObject – SearchViewModel, HotelsViewModel
-  │                    state machine (idle / loading / results / empty / error)
-UseCase                domain seam – SearchPlacesUseCase, FetchHotelsUseCase
+ViewModels             SearchViewModel, HotelsViewModel
+  │                    idle / loading / results / empty / error state machines
   │
-Repository             data – RemotePlacesRepository, RemoteHotelsRepository
-  │                    (JSONDecoder.api + per-feature Endpoint enum → URLRequest)
-HTTPClient             transport – URLSessionHTTPClient
-  │                    (URLRequest → Data, status-code / URLError mapping)
-URLSession             system
+APIClient protocol     Domain-facing API methods over typed Endpoint values
+  │
+Endpoint enum          Request construction: path, method, query, JSON body
+  │
+URLSessionAPIClient    URLSession transport, status-code mapping, JSON decoding
+  │
+URLSession             System networking
 ```
 
 ### Key choices
 
-- **Pattern: MVVM with a thin Use Case layer.** The use case layer is light
-  today (each one delegates to a single repository call) but is the right
-  seam for the business rules an evolving app accrues — filtering, history,
-  composing multiple data sources — without churning view models. Feature-
-  first folder layout (`Features/Search/`, `Features/Hotels/`); cross-cutting
-  code lives under `Core/`.
+- **Pattern: MVVM, kept intentionally direct.** The app has two workflows and
+  no local persistence or multi-source domain logic, so view models call the
+  `APIClient` protocol directly instead of introducing use-case/repository
+  types that would only pass data through. The seam is still testable because
+  view models depend on the protocol, not `URLSession`.
 
 - **State management: `ObservableObject` + `@Published`.** Floor is iOS 16,
   so `@Observable` (iOS 17+) is off the table. The data flow is strictly
@@ -150,28 +150,27 @@ URLSession             system
   without manual `DispatchQueue.main.async` plumbing.
 
 - **Concurrency: Swift Concurrency end-to-end, Combine only for debouncing.**
-  Networking, repositories, use cases, and view-model orchestration are all
+  API execution, decoding, and view-model orchestration are all
   `async`/`await`. The one place Combine earns its keep is debouncing the
   search-text stream — `.debounce(for: 500ms, scheduler: .main)` on
   `$searchText` is more idiomatic for a text-input stream than rolling
   `Task.sleep` ourselves. Each new debounced value cancels the in-flight
   Task before starting a fresh one, so keystroke races never let a stale
-  result overwrite a fresh one.
+  result overwrite a fresh one. Below-threshold searches clear immediately.
 
-- **Networking: `URLSession` only, no third-party deps.** The `HTTPClient`
-  protocol is intentionally thin: `send(_ request: URLRequest) async throws
-  -> Data`. Per-feature `Endpoint` enums (e.g. `SearchEndpoint.autocomplete`,
-  `HotelsEndpoint.search`) carry their parameters as associated values and
-  emit a fully-formed `URLRequest`. The client knows nothing about the API
-  shape; the endpoints know nothing about transport. Tests of
-  `URLSessionHTTPClient` use a `MockURLProtocol` registered on a per-test
-  `URLSession`, so the real validation codepath runs end-to-end without
-  network I/O.
+- **API networking: `URLSession` only, no third-party deps.** The raw transport
+  concern is folded into `URLSessionAPIClient` because the public app seam is
+  decoded API data, not raw bytes. `Endpoint` is the single source of truth
+  for request construction: each case carries its parameters and emits a
+  fully formed `URLRequest`. Tests use a `MockURLProtocol` registered on a
+  per-test `URLSession`, so status-code and `URLError` mapping run through
+  the real codepath without network I/O.
 
 - **Decoding: shared `JSONDecoder.api`.** A single `.convertFromSnakeCase`
   decoder lives on a `JSONDecoder` extension and is reused by every
-  repository. Models drop almost all `CodingKeys` boilerplate as a result —
-  the few that remain are for keys the strategy can't handle.
+  response. Array responses decode through `LossyArray` where appropriate so
+  one malformed row does not take down the entire screen; dropped rows are
+  logged rather than silently ignored.
 
 - **DI: constructor injection + single composition root.** `AppDependencies`
   is a struct with one slot per protocol; `AppDependencies.live` wires the
@@ -187,25 +186,27 @@ URLSession             system
 
 - **Image loading + cache: [Nuke](https://github.com/kean/Nuke)** (one third-
   party dependency, added via SPM). The staging API serves hotel images at
-  roughly 720×1080 while we display them at ~393×180, so the headline win
-  is decode-time downsampling — Nuke's `resize` processor caches a `UIImage`
-  sized for the display, cutting peak memory ~10× versus caching the raw
-  bitmap. Disk cache survives cold launches (enabled via
-  `ImagePipeline.Configuration.withDataCache` in `OasisApp.init`); background
-  decoding keeps the `LazyVStack` scroll smooth. Hand-rolling these features
-  would be ~150 lines of cache code that's easy to get subtly wrong, and Nuke
-  is consistently the fastest SwiftUI image library per its published
-  benchmarks. Image loading deliberately bypasses `APIClient` — image URLs
-  don't share the staging API's base URL, error model, or `Endpoint` schema.
+  large remote image URLs while the UI renders small thumbnails. NukeUI's
+  `LazyImage` gives cancellation, memory caching, background decoding, and
+  SwiftUI-friendly loading states with little app code. `OasisApp` enables
+  Nuke's disk `DataCache` so hotel images survive cold launches. Image loading
+  deliberately bypasses `APIClient` because asset URLs do not share the
+  staging API's base URL, error model, or `Endpoint` schema.
 
 - **Design system:** Tokens for spacing (`xs / sm / md / lg / xl`), typography
   (semantic `Font` constants that respect Dynamic Type), corner radii, and
   semantic colors backed by system colors so light/dark mode is automatic.
 
-- **Navigation:** `NavigationStack` + `navigationDestination(for: Place.self)`.
-  `SearchView` is generic over a `Destination: View` builder, so it has no
-  compile-time dependency on `HotelsView` — the composition root in
-  `OasisApp` provides the destination factory.
+- **Navigation:** A single `NavigationStack` lives in `RouteHost`, and screen
+  transitions are represented by a small `Route` enum. `SearchView` pushes
+  `.hotels(place)` values; the host maps that route to `HotelsView`. This
+  keeps navigation wiring out of feature views while remaining easy to inspect.
+
+- **Reviewer/test context:** The app includes a debug-only UI-test hook:
+  launching with `-uiTestStub success|empty|error` swaps the live API client
+  for an in-memory stub. The main codepath still uses the same view models and
+  views, which keeps UI tests deterministic without adding test-only branches
+  throughout the UI.
 
 ### What I'd do with more time
 
@@ -249,4 +250,5 @@ open Oasis/Oasis.xcodeproj
 ⌘U   # run all tests
 ```
 
-No additional setup required — no SPM resolution, no CocoaPods, no Carthage.
+No additional setup required. Xcode resolves the Nuke package through SPM;
+there is no CocoaPods or Carthage step.
