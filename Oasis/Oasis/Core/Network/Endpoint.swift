@@ -17,7 +17,7 @@ enum Endpoint: Sendable {
 
     /// `POST /api/search/algolia_hotels_v7` with a JSON body of
     /// `{ "location": { "latitude":…, "longitude":… }, "limit":…, "offset":… }`
-    case fetchHotels(latitude: Double, longitude: Double, limit: Int, offset: Int)
+    case fetchHotels(latitude: Double, longitude: Double, limit: Int, offset: Int, filters: Filters?)
 
     // MARK: - Shared host
 
@@ -57,7 +57,7 @@ enum Endpoint: Sendable {
         switch self {
         case .autocompletePlaces:
             return nil
-        case let .fetchHotels(latitude, longitude, limit, offset):
+        case let .fetchHotels(latitude, longitude, limit, offset, filter):
             // Inline `Encodable` keeps the wire format colocated with its
             // case and out of the public model layer.
             struct Body: Encodable {
@@ -68,6 +68,7 @@ enum Endpoint: Sendable {
                 let location: Location
                 let limit: Int
                 let offset: Int
+                var product_categories: [Filter]?
             }
             // Encoding this fixed shape with a default `JSONEncoder` cannot
             // realistically fail. `try?` keeps the call site total — a
@@ -77,7 +78,8 @@ enum Endpoint: Sendable {
                 Body(
                     location: .init(latitude: latitude, longitude: longitude),
                     limit: limit,
-                    offset: offset
+                    offset: offset,
+                    product_categories: filter.map { [Filter(name: $0)] }
                 )
             )
         }
@@ -104,4 +106,14 @@ enum Endpoint: Sendable {
         }
         return request
     }
+}
+
+struct Filter: Codable {
+    let name: Filters
+}
+
+enum Filters: String, Codable {
+    case Pool = "pool"
+    case Spa = "spa"
+    case DayRoom = "day room"
 }

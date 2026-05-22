@@ -2,6 +2,13 @@ import Foundation
 import Combine
 import OSLog
 
+enum HotelFilter: String, CaseIterable, Equatable {
+    case all = "All"
+    case pool = "Pool"
+    case spa = "Spa"
+    case dayRoom = "Day Room"
+}
+
 /// View states emitted by `HotelsViewModel`. Mirrors `SearchState` in shape so
 /// the two screens render the same idle/loading/results/empty/error machine.
 enum HotelsState: Equatable, Sendable {
@@ -23,6 +30,20 @@ enum HotelsState: Equatable, Sendable {
 final class HotelsViewModel: ObservableObject {
 
     @Published private(set) var state: HotelsState = .idle
+    @Published var selectedFilter: HotelFilter = .all {
+        didSet {
+            switch selectedFilter {
+            case .all:
+                load()
+            case .pool:
+                Task { await reloadWithFilter(filters: .Pool) }
+            case .spa:
+                Task { await reloadWithFilter(filters: .Spa) }
+            case .dayRoom:
+                Task { await reloadWithFilter(filters: .DayRoom) }
+            }
+        }
+    }
 
     let latitude: Double
     let longitude: Double
@@ -49,12 +70,17 @@ final class HotelsViewModel: ObservableObject {
     }
 
     func retry() { load() }
+    
+    func reloadWithFilter(filters: Filters) async {
+        let res = await runLoad(filters)
+        print(res)
+    }
 
-    private func runLoad() async {
+    private func runLoad(_ filter: Filters? = nil) async {
         state = .loading
         do {
             let response = try await api.send(
-                .fetchHotels(latitude: latitude, longitude: longitude, limit: 30, offset: 0),
+                .fetchHotels(latitude: latitude, longitude: longitude, limit: 30, offset: 0, filters: filter),
                 as: HotelsResponse.self
             )
             guard !Task.isCancelled else { return }
@@ -78,3 +104,4 @@ final class HotelsViewModel: ObservableObject {
         }
     }
 }
+

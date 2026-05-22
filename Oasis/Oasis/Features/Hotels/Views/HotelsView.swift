@@ -27,6 +27,7 @@ struct HotelsView: View {
             VStack(alignment: .leading, spacing: 0) {
                 header
                 sectionLabel
+                filterRow
                 content
             }
         }
@@ -102,6 +103,31 @@ struct HotelsView: View {
             .padding(.horizontal, 22)
             .padding(.top, 14)
             .padding(.bottom, 8)
+    }
+
+    private var filterRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(HotelFilter.allCases, id: \.self) { filter in
+                    let isSelected = viewModel.selectedFilter == filter
+                    Button {
+                        viewModel.selectedFilter = filter
+                    } label: {
+                        Text(filter.rawValue)
+                            .font(DesignTypography.chip)
+                            .foregroundStyle(isSelected ? Color.surfacePrimary : Color.textSecondary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 6)
+                            .background(isSelected ? Color.accent : Color.chipBackground)
+                            .clipShape(Capsule())
+                            .overlay(Capsule().stroke(isSelected ? Color.accent : Color.hairline, lineWidth: 1))
+                    }
+                    .animation(.easeInOut(duration: 0.15), value: isSelected)
+                }
+            }
+            .padding(.horizontal, 22)
+            .padding(.bottom, 10)
+        }
     }
 
     // MARK: - Content area
